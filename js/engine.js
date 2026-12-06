@@ -238,14 +238,13 @@ function updatePlay(dt) {
     if (dx && dy) { dx *= 0.7071; dy *= 0.7071; }
     const sp = (p.canoe ? 56 : SPEED) * dt;
     const bw = p.canoe ? 26 : 10, bh = p.canoe ? 10 : 5;
-    const nx = p.x + dx * sp, ny = p.y + dy * sp;
-    if (boxFree(nx, p.y, bw, bh, p.canoe)) p.x = nx;
-    else if (!dy) { // slide around corners
-      for (const s of [-1, 1]) if (boxFree(p.x, p.y + s * 1.2, bw, bh, p.canoe) && boxFree(nx, p.y + s * 1.2, bw, bh, p.canoe)) { p.y += s * sp * 0.7; break; }
+    if (dx) { // corner forgiveness: when blocked, nudge sideways past edges (up to 7px)
+      const nx = p.x + dx * sp;
+      if (boxFree(nx, p.y, bw, bh, p.canoe)) p.x = nx; else if (!dy) slide(p, 'y', nx, sp, bw, bh);
     }
-    if (boxFree(p.x, ny, bw, bh, p.canoe)) p.y = ny;
-    else if (!dx) {
-      for (const s of [-1, 1]) if (boxFree(p.x + s * 1.2, p.y, bw, bh, p.canoe) && boxFree(p.x + s * 1.2, ny, bw, bh, p.canoe)) { p.x += s * sp * 0.7; break; }
+    if (dy) {
+      const ny = p.y + dy * sp;
+      if (boxFree(p.x, ny, bw, bh, p.canoe)) p.y = ny; else if (!dx) slide(p, 'x', ny, sp, bw, bh);
     }
     p.anim += dt * (p.canoe ? 5 : 8);
     if (p.canoe && Math.random() < dt * 6) G.fx.push({ sheet: 'fx_travel', f0: 0, n: 4, x: p.x - (p.dir === 'right' ? 24 : p.dir === 'left' ? -8 : 8), y: p.y - 8, t: 0, life: 0.7 });
@@ -286,6 +285,16 @@ function updatePlay(dt) {
   }
 }
 
+function slide(p, axis, target, sp, bw, bh) {
+  for (let off = 1; off <= 7; off++) for (const sg of [-1, 1]) {
+    const o = sg * off;
+    const ok = axis === 'y' ? boxFree(p.x, p.y + o, bw, bh, p.canoe) && boxFree(target, p.y + o, bw, bh, p.canoe)
+                            : boxFree(p.x + o, p.y, bw, bh, p.canoe) && boxFree(p.x + o, target, bw, bh, p.canoe);
+    if (ok) { p[axis] += sg * Math.min(sp, off); return true; }
+  }
+  return false;
+}
+
 function pickTalk(talk) {
   if (!talk) return null;
   if (typeof talk === 'string') return TALK[talk] ? pickTalk(TALK[talk]) : (DIALOG[talk] || null);
@@ -315,7 +324,7 @@ function findTarget() {
   for (const h of G.map.spots || []) {
     if (h.cond && !cond(h.cond)) continue;
     const cx = (h.x + h.w / 2) * TS, cy = (h.y + h.h / 2) * TS;
-    if (fx > h.x * TS - 6 && fx < (h.x + h.w) * TS + 6 && fy > h.y * TS - 6 && fy < (h.y + h.h) * TS + 6) {
+    if (fx > h.x * TS - 9 && fx < (h.x + h.w) * TS + 9 && fy > h.y * TS - 9 && fy < (h.y + h.h) * TS + 9) {
       const d = Math.hypot(cx - fx, cy - fy);
       if (d < bd) { bd = d; best = Object.assign({ kind: 'spot', x: cx, y: cy + 4 }, h); }
     }
