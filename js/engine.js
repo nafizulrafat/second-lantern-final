@@ -61,12 +61,14 @@ const keys = {}; const pressed = {};
 const KEYMAP = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
   Space: 'a', Enter: 'a', KeyE: 'a', KeyZ: 'a', Escape: 'b', KeyX: 'b', Backspace: 'b', KeyN: 'book', KeyI: 'book', Tab: 'book',
+  KeyM: 'mute',
 };
 window.addEventListener('keydown', e => {
   const k = KEYMAP[e.code]; if (!k) return;
   e.preventDefault();
   if (!keys[k]) pressed[k] = true;
   keys[k] = true;
+  if (k === 'mute' && !e.repeat) toggleMute();
 });
 window.addEventListener('keyup', e => { const k = KEYMAP[e.code]; if (k) keys[k] = false; });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
@@ -119,6 +121,79 @@ const G = {
   fade: 0, fadeTarget: 0, banner: null, toast: null,
   state: null, busy: false, ui: null,
 };
+
+// ---------------------------------------------------------------- audio
+const AUDIO = {
+  music: new Audio(),
+  amb: new Audio(),
+  muted: false,
+  musicName: '',
+  ambName: '',
+  unlocked: false,
+};
+AUDIO.music.loop = true;
+AUDIO.amb.loop = true;
+AUDIO.music.volume = 0.55;
+AUDIO.amb.volume = 0.45;
+try { AUDIO.muted = localStorage.getItem('second_lantern_mute') === '1'; } catch (e) { }
+function unlockAudio() {
+  AUDIO.unlocked = true;
+  if (AUDIO.muted) return;
+  if (AUDIO.music.paused && AUDIO.musicName) AUDIO.music.play().catch(() => {});
+  if (AUDIO.amb.paused && AUDIO.ambName) AUDIO.amb.play().catch(() => {});
+}
+window.addEventListener('keydown', unlockAudio, { capture: true });
+window.addEventListener('pointerdown', unlockAudio, { capture: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { AUDIO.music.pause(); AUDIO.amb.pause(); }
+  else unlockAudio();
+});
+function setLoopTrack(element, slot, name) {
+  if (AUDIO[slot + 'Name'] === name) return;
+  AUDIO[slot + 'Name'] = name;
+  if (!name) { element.pause(); return; }
+  element.src = 'audio/' + name + '.mp3';
+  element.volume = slot === 'music' ? 0.55 : 0.45;
+  if (AUDIO.unlocked && !AUDIO.muted) element.play().catch(() => {});
+}
+function updateAudio() {
+  if (AUDIO.muted) {
+    AUDIO.music.pause();
+    AUDIO.amb.pause();
+    return;
+  }
+
+  let music = 'music_ch' + Math.min(4, Math.max(1, (G.state && G.state.chapter) || 1));
+  if (G.mode === 'title') music = 'music_title';
+  if (G.mode === 'end') music = 'music_end';
+  if (G.mode === 'loading') music = '';
+  setLoopTrack(AUDIO.music, 'music', music);
+
+  let amb = '';
+  if (G.mode === 'title') amb = 'amb_river';
+  else if (G.mode === 'boat') amb = 'amb_birds';
+  else if (G.mode === 'ride') amb = G.rideS && G.rideS.water ? 'amb_river' : 'amb_wind';
+  else if (G.mode === 'travel' || G.mode === 'card' || G.mode === 'cut' || G.mode === 'end' || G.mode === 'loading') amb = '';
+  else if (G.map) {
+    const light = currentLight();
+    if (light === 'indoor') amb = 'amb_room';
+    else if (light === 'night') amb = 'amb_night';
+    else if (G.state && G.state.chapter === 1) amb = 'amb_river';
+    else if (G.state && G.state.chapter === 2) amb = 'amb_birds';
+    else if (G.state && G.state.chapter === 3) amb = 'amb_wind';
+    else amb = light === 'dusk' ? 'amb_night' : 'amb_birds';
+  }
+  setLoopTrack(AUDIO.amb, 'amb', amb);
+  if (AUDIO.unlocked) {
+    AUDIO.music.volume = (G.mode === 'dialog' || G.mode === 'cut') ? 0.18 : 0.55;
+  }
+}
+function toggleMute() {
+  AUDIO.muted = !AUDIO.muted;
+  try { localStorage.setItem('second_lantern_mute', AUDIO.muted ? '1' : '0'); } catch (e) { }
+  if (AUDIO.muted) { AUDIO.music.pause(); AUDIO.amb.pause(); G.toast = { text: 'শব্দ বন্ধ (M)', t: 1.4 }; }
+  else { unlockAudio(); G.toast = { text: 'শব্দ চালু (M)', t: 1.4 }; }
+}
 function newState() {
   return { chapter: 1, map: 'c1_ghat', x: 0, y: 0, dir: 'up', flags: {}, items: ['lantern', 'notebook'], tickets: [], clues: [], goal: '' };
 }
@@ -815,6 +890,7 @@ function loop(now) {
 window.__step = (dt) => frameStep(dt); // used by the trailer recorder for exact frames
 function frameStep(dt) {
   G.t += dt;
+  updateAudio();
   // fade
   if (G.fade !== G.fadeTarget) { const s = (G.fadeSpeed || 2.5) * dt; G.fade = G.fade < G.fadeTarget ? Math.min(G.fadeTarget, G.fade + s) : Math.max(G.fadeTarget, G.fade - s); }
   // A presses resolve script waits
